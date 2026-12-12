@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- The `webhook` option and the README no longer show an example Discord webhook address; they say where to find the URL in Discord. Nothing else changed.
+
 ## 0.1.0
 
 First version: PrusaDiscordNotify as a Prusa Connect extension.

@@ -51,7 +51,7 @@ A picture that cannot be read never stops a post: the post goes out without it.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `webhook` | – | Discord webhook URL (`https://discord.com/api/webhooks/...`). Nothing is posted while it is empty. |
+| `webhook` | – | Webhook URL from the Discord channel settings (Integrations, Webhooks). Nothing is posted while it is empty. |
 | `language` | `en` | `en`, `de`, `cz`, `pl`, `lt`, `tlh`, `sindarin`, `goauld` |
 | `printers` | empty | Comma-separated printer names or ids. Empty: every printer. |
 | `min_post_interval` | `15` | Minutes at least between two progress posts |
@@ -92,12 +92,12 @@ Install by hand on the Connect machine:
 
 ```sh
 cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.0 -from /path/to/release -approve
+sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.1 -from /path/to/release -approve
 ```
 
 ### Publishing
 
-`../.github/workflows/release-connect.yml` hands a GitHub release tagged `v<version>` to Prusa's marketplace
+`../.github/workflows/release.yml` hands a GitHub release tagged `v<version>` to Prusa's marketplace
 builder, as for OpenPrintTag: public repository, environment `release` with the secret
 `PRUSA_CONNECT_EXTENSION_SIGNING_KEY`, and a trusted publishing entry for this repository and workflow.
 
@@ -155,7 +155,7 @@ Ein Bild, das sich nicht lesen lässt, hält keinen Post auf: Der Post geht dann
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `webhook` | – | Discord-Webhook-URL (`https://discord.com/api/webhooks/...`). Solange leer, wird nichts gepostet. |
+| `webhook` | – | Webhook-URL aus den Discord-Kanaleinstellungen (Integrationen, Webhooks). Solange leer, wird nichts gepostet. |
 | `language` | `en` | `en`, `de`, `cz`, `pl`, `lt`, `tlh`, `sindarin`, `goauld` |
 | `printers` | leer | Druckernamen oder IDs, durch Komma getrennt. Leer: alle Drucker. |
 | `min_post_interval` | `15` | Mindestens so viele Minuten zwischen zwei Fortschrittsposts |
@@ -196,12 +196,12 @@ Von Hand auf dem Connect-Rechner installieren:
 
 ```sh
 cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.0 -from /pfad/zu/release -approve
+sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.1 -from /pfad/zu/release -approve
 ```
 
 ### Veröffentlichen
 
-`../.github/workflows/release-connect.yml` gibt ein GitHub-Release mit dem Tag `v<Version>` an Prusas
+`../.github/workflows/release.yml` gibt ein GitHub-Release mit dem Tag `v<Version>` an Prusas
 Marktplatz-Builder, wie bei OpenPrintTag: öffentliches Repository, Environment `release` mit dem Secret
 `PRUSA_CONNECT_EXTENSION_SIGNING_KEY` und ein Trusted-Publishing-Eintrag für dieses Repository und diesen
 Workflow.

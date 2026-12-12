@@ -3,7 +3,7 @@
 name: discord-notify
 title: Discord Notify
 kind: sink
-version: 0.1.0
+version: 0.1.1
 license: MIT
 summary: Posts printer state, print progress and a camera picture to a Discord channel through a webhook.
 codeowner: Fynnoverse
@@ -38,7 +38,7 @@ options:
   - key: webhook
     type: secret
     default: ""
-    summary: The Discord webhook URL (https://discord.com/api/webhooks/...). Nothing is posted while it is empty.
+    summary: The webhook URL from the Discord channel settings (Integrations, Webhooks). Nothing is posted while it is empty.
   - key: language
     type: string
     default: "en"

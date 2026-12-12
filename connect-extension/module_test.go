@@ -124,11 +124,11 @@ func TestDecide(t *testing.T) {
 
 func TestOnlyDiscordWebhooksAreTaken(t *testing.T) {
 	for webhook, ok := range map[string]bool{
-		"https://discord.com/api/webhooks/1/abc":    true,
-		"https://discordapp.com/api/webhooks/1/abc": true,
-		"http://discord.com/api/webhooks/1/abc":     false,
-		"https://example.com/api/webhooks/1/abc":    false,
-		"https://discord.com.evil.net/x":            false,
+		"https://discord.com/hook/1/abc":    true,
+		"https://discordapp.com/hook/1/abc": true,
+		"http://discord.com/hook/1/abc":     false,
+		"https://example.com/hook/1/abc":    false,
+		"https://discord.com.evil.net/x":    false,
 	} {
 		if got := checkWebhook(webhook) == nil; got != ok {
 			t.Errorf("%s: accepted %v", webhook, got)

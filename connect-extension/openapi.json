@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "discord-notify",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Routes of the Discord Notify module. Paths are relative to the module's mount."
   },
   "paths": {

@@ -6,7 +6,7 @@
 #
 # Until the Prusa Connect SDK is published, the module builds against a
 # checkout of Prusa Connect at CORE_REF. Keep it equal to core-ref in
-# ../.github/workflows/release-connect.yml and to require.core in module.yaml.
+# ../.github/workflows/release.yml and to require.core in module.yaml.
 
 CORE_REPO ?= https://github.com/prusa3d/prusa-connect.git
 CORE_REF ?= v0.1.0-beta.3
