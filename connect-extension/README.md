@@ -75,9 +75,9 @@ the organization also lets the extension read every storage of the server.
 
 ### Checking it
 
-- `GET /api/v1/modules/com.github.aux.fynnoverse.prusadiscordnotify-connect/status` – webhook set, the
+- `GET /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/status` – webhook set, the
   printers followed, last post and last error per printer.
-- `POST /api/v1/modules/com.github.aux.fynnoverse.prusadiscordnotify-connect/test?printer=<name>` – posts
+- `POST /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/test?printer=<name>` – posts
   the printer's current state now.
 
 ### Building
@@ -92,7 +92,7 @@ Install by hand on the Connect machine:
 
 ```sh
 cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/prusadiscordnotify-connect@0.1.0 -from /path/to/release -approve
+sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.0 -from /path/to/release -approve
 ```
 
 ### Publishing
@@ -179,9 +179,9 @@ auf die Organisation erlaubt ihr auch, alle Speicher des Servers zu lesen.
 
 ### Prüfen
 
-- `GET /api/v1/modules/com.github.aux.fynnoverse.prusadiscordnotify-connect/status` – Webhook gesetzt,
+- `GET /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/status` – Webhook gesetzt,
   verfolgte Drucker, letzter Post und letzter Fehler je Drucker.
-- `POST /api/v1/modules/com.github.aux.fynnoverse.prusadiscordnotify-connect/test?printer=<Name>` – postet
+- `POST /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/test?printer=<Name>` – postet
   den aktuellen Zustand des Druckers sofort.
 
 ### Bauen
@@ -196,7 +196,7 @@ Von Hand auf dem Connect-Rechner installieren:
 
 ```sh
 cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/prusadiscordnotify-connect@0.1.0 -from /pfad/zu/release -approve
+sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.0 -from /pfad/zu/release -approve
 ```
 
 ### Veröffentlichen

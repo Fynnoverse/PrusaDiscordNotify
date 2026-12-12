@@ -1,4 +1,4 @@
-module github.com/fynnoverse/prusadiscordnotify-connect
+module github.com/fynnoverse/discordnotify-connect
 
 go 1.26.11
 
