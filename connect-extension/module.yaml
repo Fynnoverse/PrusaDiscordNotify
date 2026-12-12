@@ -1,0 +1,88 @@
+# Prusa Discord Notify for Prusa Connect: posts the state of the printers
+# Connect manages to a Discord channel, with a camera picture when one exists.
+name: discord-notify
+title: Discord Notify
+kind: sink
+version: 0.1.0
+license: MIT
+summary: Posts printer state, print progress and a camera picture to a Discord channel through a webhook.
+codeowner: Fynnoverse
+contract_major: 1
+openapi: openapi.json
+platforms:
+  - linux_arm64
+  - linux_amd64
+  - windows_amd64
+
+require:
+  core: ">=0.1.0-beta.3"
+  core-device.list: "*"
+  core-routes.call: "*"
+  core-bus.subscribe: "*"
+  core-storage.fetch: "*"
+
+suggest:
+  com.github.aux.prusa3d.buddy3d-camera: "Asks a Buddy3D camera for a fresh picture right before a post"
+
+# Asks the Buddy3D module for a picture now (POST /cameras/{name}/snapshot).
+calls:
+  - com.github.aux.prusa3d.buddy3d-camera
+
+# observe: printer state and telemetry, and the event stream.
+# read_storage: the camera pictures Connect stores.
+permissions:
+  - observe
+  - read_storage
+
+options:
+  - key: webhook
+    type: secret
+    default: ""
+    summary: The Discord webhook URL (https://discord.com/api/webhooks/...). Nothing is posted while it is empty.
+  - key: language
+    type: string
+    default: "en"
+    summary: Language of the posts, en, de, cz, pl, lt, tlh, sindarin or goauld.
+  - key: printers
+    type: string
+    default: ""
+    summary: Comma-separated printer names or ids to post about. Empty posts about every printer the module may see.
+  - key: min_post_interval
+    type: int
+    default: "15"
+    summary: Minutes at least between two progress posts of one print.
+  - key: time_trigger
+    type: int
+    default: "5"
+    summary: A progress post is due after this many minutes even without a progress step.
+  - key: progress_step
+    type: number
+    default: "10"
+    summary: A progress post is due every this many percent.
+  - key: fresh_picture
+    type: bool
+    default: "true"
+    summary: Ask a Buddy3D camera for a new picture right before a post. Off uses the last stored picture.
+  - key: picture_wait
+    type: int
+    default: "4"
+    summary: Seconds to wait for the fresh picture before the last stored one is used.
+  - key: footer
+    type: string
+    default: "Fynnovation"
+    summary: Text after the date in the footer of a post.
+
+# Every connection the process makes outside Prusa Connect. The operator
+# reads them at install, and the marketplace checks them against the code.
+egress:
+  - host: discord.com
+    why: Posts the printer messages to the Discord webhook the operator set.
+    sends: Printer name, state, file name, progress, times, temperatures, axes, fan speeds and the camera picture.
+  - host: discordapp.com
+    why: Older Discord webhook addresses still use this host.
+    sends: The same post as discord.com.
+
+needs:
+  # state.json: the event cursor and the last post of each printer.
+  data: true
+  memory_mib: 64

@@ -1,0 +1,62 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "discord-notify",
+    "version": "0.1.0",
+    "description": "Routes of the Discord Notify module. Paths are relative to the module's mount."
+  },
+  "paths": {
+    "/status": {
+      "get": {
+        "operationId": "read-status",
+        "summary": "Printers followed and the last posts",
+        "description": "Printers followed and the last posts. Whether a webhook is set, each printer's last state and post, and the last error.",
+        "responses": {
+          "200": {
+            "description": "The module's state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The module's state.",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/test": {
+      "post": {
+        "operationId": "send-test-post",
+        "summary": "Post the current state of a printer now",
+        "description": "Post the current state of a printer now. Takes ?printer=<name or id>; without it the first followed printer is used.",
+        "parameters": [
+          {
+            "name": "printer",
+            "in": "query",
+            "required": false,
+            "description": "Name or id of the printer.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "The post was sent." },
+          "409": {
+            "description": "No webhook is set, no printer is followed, or Discord refused the post.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The fault.",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

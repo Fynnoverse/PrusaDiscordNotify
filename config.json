@@ -1,0 +1,20 @@
+{
+    "language": "en",
+    "printer_name": "Prusa Printer",
+    "api_base_url": "http://YOUR_PRINTER_IP/api/v1/",
+    "api_key": "PrusaLinkPassword",
+    "DC_Webhook": "DiscordWebhoolURL",
+    "rtspUrl": "rtsp://YOUR_BUDDYCAM_IP/live",
+    "camera_source": "rtsp",
+    "connect_url": "http://YOUR_CONNECT_HOST:8080/",
+    "connect_token": "",
+    "connect_allow_self_signed": false,
+    "connect_camera": "",
+    "connect_camera_module": "com.github.aux.prusa3d.buddy3d-camera",
+    "connect_snapshot_wait": 3,
+    "output": "snapshot.jpg",
+    "delete": true,
+    "MinPostInterval": 5,
+    "TimeTrigger": 5,
+    "ProgressStep": 10
+}
