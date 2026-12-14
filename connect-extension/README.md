@@ -41,17 +41,26 @@ With `fresh_picture` on and the [Buddy3D camera](https://github.com/prusa3d/prus
 extension installed, the extension asks the camera for a new picture right before a post and waits up to
 `picture_wait` seconds for it. Without a picture the post goes out without one.
 
-The extension asks as itself, so it needs **operate** on the Buddy3D extension. Without it Buddy3D answers
-`403`; the extension then logs one line saying so and posts the last stored picture. A camera that sends a
-picture every few seconds needs no fresh one: switch `fresh_picture` off.
+The extension asks as itself. Connect lets that call through because of the Buddy3D entry under `calls:`
+in the manifest, which you approve at install; no further right on Buddy3D is needed. If the call fails –
+the calls entry was not approved, Buddy3D is not running, does not know the camera, or answers `403`/`401`
+– the extension logs one line saying why and posts the last stored picture. Approve the extension's calls
+at install (add it again with `-approve`), or switch `fresh_picture` off. A camera that sends a picture
+every few seconds needs no fresh one either: switch `fresh_picture` off.
 
-A picture that cannot be read never stops a post: the post goes out without it.
+A picture that cannot be read never stops a post: the post goes out without it. Only a whole JPEG of at
+most 8 MiB is attached; a larger picture, any other format, or a picture that could not be read completely
+is left out. If Discord finds a post too large (`413`), it is sent once more without the picture.
+
+Printer and file names are shown as written: Discord markdown in them is escaped, and the post never
+pings anyone (`@everyone`, `@here`, users and roles stay plain text). Overlong texts are cut to Discord's
+limits.
 
 ### Settings
 
 | Key | Default | Meaning |
 |---|---|---|
-| `webhook` | – | Webhook URL from the Discord channel settings (Integrations, Webhooks). Nothing is posted while it is empty. |
+| `webhook` | – | Webhook URL from the Discord channel settings (Integrations, Webhooks). Nothing is posted while it is empty. It must be a Discord webhook address as Discord shows it: `https` on `discord.com` or `discordapp.com`, port 443, the path `/api/…/<id>/<token>`, and no query but `thread_id` (a number) and `wait` (`true`/`false`). Anything else is refused. |
 | `language` | `en` | `en`, `de`, `cz`, `pl`, `lt`, `tlh`, `sindarin`, `goauld` |
 | `printers` | empty | Comma-separated printer names or ids. Empty: every printer. |
 | `min_post_interval` | `15` | Minutes at least between two progress posts |
@@ -76,9 +85,12 @@ the organization also lets the extension read every storage of the server.
 ### Checking it
 
 - `GET /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/status` – webhook set, the
-  printers followed, last post and last error per printer.
+  followed printers you may see, last post and last error per printer.
 - `POST /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/test?printer=<name>` – posts
-  the printer's current state now.
+  the printer's current state now. Only a followed printer you may see. At most one test post every
+  10 seconds (for all users together); an earlier one is answered `429` with `Retry-After`. The test
+  reads the picture and asks Buddy3D as you, so it shows only a picture you may see, and the fresh
+  picture needs your **operate** right on the Buddy3D extension; without it the last stored picture is used.
 
 ### Building
 
@@ -92,7 +104,7 @@ Install by hand on the Connect machine:
 
 ```sh
 cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.1 -from /path/to/release -approve
+sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.2 -from /path/to/release -approve
 ```
 
 ### Publishing
@@ -144,18 +156,28 @@ Ist `fresh_picture` an und die Erweiterung
 fordert die Erweiterung direkt vor einem Post ein neues Bild an und wartet bis zu `picture_wait` Sekunden.
 Ohne Bild geht der Post ohne Bild raus.
 
-Die Erweiterung fragt in eigenem Namen, sie braucht deshalb **operate** auf die Buddy3D-Erweiterung. Ohne
-dieses Recht antwortet Buddy3D mit `403`; die Erweiterung schreibt das einmal ins Log und postet das letzte
-gespeicherte Bild. Schickt die Kamera ohnehin alle paar Sekunden ein Bild, braucht es kein frisches:
-`fresh_picture` ausschalten.
+Die Erweiterung fragt in eigenem Namen. Connect lässt diesen Aufruf wegen des Buddy3D-Eintrags unter
+`calls:` im Manifest durch, den du bei der Installation genehmigst; ein weiteres Recht auf Buddy3D ist nicht
+nötig. Scheitert der Aufruf – der calls-Eintrag wurde nicht genehmigt, Buddy3D läuft nicht, kennt die
+Kamera nicht oder antwortet mit `403`/`401` –, schreibt die Erweiterung einmal den Grund ins Log und postet
+das letzte gespeicherte Bild. Genehmige die Aufrufe der Erweiterung bei der Installation (erneut mit
+`-approve` hinzufügen) oder schalte `fresh_picture` aus. Schickt die Kamera ohnehin alle paar Sekunden ein
+Bild, braucht es ebenfalls kein frisches: `fresh_picture` ausschalten.
 
-Ein Bild, das sich nicht lesen lässt, hält keinen Post auf: Der Post geht dann ohne Bild raus.
+Ein Bild, das sich nicht lesen lässt, hält keinen Post auf: Der Post geht dann ohne Bild raus. Angehängt
+wird nur ein vollständiges JPEG von höchstens 8 MiB; ein größeres Bild, ein anderes Format oder ein Bild,
+das nicht vollständig gelesen werden konnte, bleibt weg. Ist Discord ein Post zu groß (`413`), wird er
+einmal ohne Bild erneut gesendet.
+
+Drucker- und Dateinamen erscheinen so, wie sie geschrieben sind: Discord-Markdown darin wird maskiert, und
+ein Post erwähnt niemanden (`@everyone`, `@here`, Nutzer und Rollen bleiben reiner Text). Zu lange Texte
+werden auf die Grenzen von Discord gekürzt.
 
 ### Einstellungen
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `webhook` | – | Webhook-URL aus den Discord-Kanaleinstellungen (Integrationen, Webhooks). Solange leer, wird nichts gepostet. |
+| `webhook` | – | Webhook-URL aus den Discord-Kanaleinstellungen (Integrationen, Webhooks). Solange leer, wird nichts gepostet. Sie muss eine Discord-Webhook-Adresse sein, wie Discord sie anzeigt: `https` auf `discord.com` oder `discordapp.com`, Port 443, der Pfad `/api/…/<ID>/<Token>` und keine Query außer `thread_id` (eine Zahl) und `wait` (`true`/`false`). Alles andere wird abgelehnt. |
 | `language` | `en` | `en`, `de`, `cz`, `pl`, `lt`, `tlh`, `sindarin`, `goauld` |
 | `printers` | leer | Druckernamen oder IDs, durch Komma getrennt. Leer: alle Drucker. |
 | `min_post_interval` | `15` | Mindestens so viele Minuten zwischen zwei Fortschrittsposts |
@@ -180,9 +202,13 @@ auf die Organisation erlaubt ihr auch, alle Speicher des Servers zu lesen.
 ### Prüfen
 
 - `GET /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/status` – Webhook gesetzt,
-  verfolgte Drucker, letzter Post und letzter Fehler je Drucker.
+  verfolgte Drucker, die du sehen darfst, letzter Post und letzter Fehler je Drucker.
 - `POST /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/test?printer=<Name>` – postet
-  den aktuellen Zustand des Druckers sofort.
+  den aktuellen Zustand des Druckers sofort. Nur ein verfolgter Drucker, den du sehen darfst. Höchstens
+  ein Testpost alle 10 Sekunden (für alle Nutzer zusammen); ein früherer wird mit `429` und `Retry-After`
+  beantwortet. Der Test liest das Bild und fragt Buddy3D in deinem Namen: Er zeigt nur ein Bild, das du
+  sehen darfst, und das frische Bild braucht dein Recht **operate** auf die Buddy3D-Erweiterung; ohne es
+  wird das letzte gespeicherte Bild genommen.
 
 ### Bauen
 
@@ -196,7 +222,7 @@ Von Hand auf dem Connect-Rechner installieren:
 
 ```sh
 cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.1 -from /pfad/zu/release -approve
+sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.2 -from /pfad/zu/release -approve
 ```
 
 ### Veröffentlichen

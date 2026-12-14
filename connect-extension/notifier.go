@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,12 +30,12 @@ const (
 	windowMS   = 1000
 	listLimit  = 200
 	callWait   = 10 * time.Second
-	// pictureDefault is the buffer for a picture whose size the event did not
-	// carry.
-	pictureDefault = 4 << 20
-	stateFile      = "state.json"
-	buddy3D        = "com.github.aux.prusa3d.buddy3d-camera"
-	kindCamera     = event.Kind("camera")
+	// maxPicture is the largest picture a post carries. A larger one is left
+	// out, so a post stays well inside Discord's upload limit.
+	maxPicture = 8 << 20
+	stateFile  = "state.json"
+	buddy3D    = "com.github.aux.prusa3d.buddy3d-camera"
+	kindCamera = event.Kind("camera")
 )
 
 // The events that make a printer be read at once.
@@ -86,11 +87,37 @@ type notifier struct {
 	kick     chan string
 	posting  sync.Mutex
 
-	lastRefusal string // why the last fresh picture failed, "" when it worked
+	lastRefusal string    // why the last fresh picture failed, "" when it worked
+	lastBig     string    // the last picture left out as too large, logged once
+	lastTest    time.Time // when POST /test last started, for its rate limit
 
-	devices *deviceapi.Client
-	files   *storageapi.Client
-	calls   *routesapi.Client
+	// The host's services. attach sets them once, before the session serves
+	// any request, and nothing changes them afterwards, so the routes read
+	// them without the lock: nil means the module is not connected yet.
+	devices deviceLister
+	files   pictureFetcher
+	calls   moduleCaller
+}
+
+// The parts of the SDK clients the module uses, so a test can stand in.
+type (
+	deviceLister interface {
+		List(ctx context.Context, params deviceapi.ListParams) (deviceapi.Page, error)
+	}
+	pictureFetcher interface {
+		Fetch(ctx context.Context, params storageapi.FetchParams, p []byte) (int, error)
+	}
+	moduleCaller interface {
+		Call(ctx context.Context, params routesapi.CallParams) (routesapi.Response, error)
+	}
+)
+
+// attach builds the clients over the session. main calls it before
+// conn.Serve, so every route and run see them set and none sees them change.
+func (n *notifier) attach(conn *wirerpc.Conn) {
+	n.devices = deviceapi.NewClient(conn)
+	n.files = storageapi.NewClient(conn)
+	n.calls = routesapi.NewClient(conn)
 }
 
 func newNotifier() *notifier {
@@ -136,9 +163,10 @@ func (n *notifier) run(ctx context.Context, conn *wirerpc.Conn) {
 	case <-n.configured:
 	}
 
-	n.devices = deviceapi.NewClient(conn)
-	n.files = storageapi.NewClient(conn)
-	n.calls = routesapi.NewClient(conn)
+	if n.devices == nil {
+		logf("the host's clients were not attached")
+		return
+	}
 
 	go n.follow(ctx, conn)
 
@@ -218,21 +246,41 @@ func (n *notifier) window(window busapi.Window) error {
 }
 
 func (n *notifier) pollAll(ctx context.Context) {
-	page, err := n.devices.List(ctx, deviceapi.ListParams{Limit: listLimit})
+	devices, err := n.list(ctx, "")
 	if err != nil {
 		if ctx.Err() == nil {
 			logf("the printers could not be listed: %v", err)
 		}
 		return
 	}
-	for _, device := range page.Items {
+	listed := make(map[string]bool, len(devices))
+	for _, device := range devices {
+		listed[device.ID] = true
 		n.consider(ctx, device)
 	}
+	n.forget(listed)
 	n.save()
 }
 
+// forget drops what the module remembers of printers the full device list no
+// longer has, so state.json and the pictures do not keep removed printers.
+func (n *notifier) forget(listed map[string]bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for id := range n.state.Printers {
+		if !listed[id] {
+			delete(n.state.Printers, id)
+		}
+	}
+	for id := range n.pictures {
+		if !listed[id] {
+			delete(n.pictures, id)
+		}
+	}
+}
+
 func (n *notifier) pollOne(ctx context.Context, id string) {
-	device, err := n.find(ctx, id)
+	device, err := n.find(ctx, "", id)
 	if err != nil {
 		return
 	}
@@ -240,31 +288,47 @@ func (n *notifier) pollOne(ctx context.Context, id string) {
 	n.save()
 }
 
-// find is one printer by id or name, read from the list.
-func (n *notifier) find(ctx context.Context, want string) (deviceapi.Device, error) {
-	page, err := n.devices.List(ctx, deviceapi.ListParams{Limit: listLimit})
+// list is every device the principal may view, page by page. An empty
+// principal is the module's own work; a route passes the caller's principal,
+// so the host answers only the devices that person may see.
+func (n *notifier) list(ctx context.Context, principal string) ([]deviceapi.Device, error) {
+	var all []deviceapi.Device
+	for offset := 0; ; offset += listLimit {
+		page, err := n.devices.List(ctx, deviceapi.ListParams{Principal: principal, Limit: listLimit, Offset: offset})
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page.Items...)
+		if len(page.Items) < listLimit || offset+len(page.Items) >= page.Total {
+			return all, nil
+		}
+	}
+}
+
+// find is one followed printer by id or name, among the devices the principal
+// may view. A printer outside the printers option is never found, also when
+// it is asked for by name or id.
+func (n *notifier) find(ctx context.Context, principal, want string) (deviceapi.Device, error) {
+	devices, err := n.list(ctx, principal)
 	if err != nil {
-		return deviceapi.Device{}, fmt.Errorf("list the printers: %w", err)
+		return deviceapi.Device{}, errList
 	}
 	settings := n.current()
-	for _, device := range page.Items {
-		if device.Retired {
+	for _, device := range devices {
+		if device.Retired || !settings.follows(device.ID, device.Name) {
 			continue
 		}
-		if want == "" {
-			if settings.follows(device.ID, device.Name) {
-				return device, nil
-			}
-			continue
-		}
-		if device.ID == want || device.Name == want {
+		if want == "" || device.ID == want || device.Name == want {
 			return device, nil
 		}
 	}
 	return deviceapi.Device{}, errNoPrinter
 }
 
-var errNoPrinter = errors.New("no such printer is followed")
+var (
+	errNoPrinter = errors.New("no such printer is followed")
+	errList      = errors.New("the printers could not be listed")
+)
 
 // consider decides, as PrusaDiscordNotify's PollPrinterAsync does, whether a
 // printer's reading is worth a post, and posts it.
@@ -319,11 +383,13 @@ func decide(m *memory, r reading, settings Settings, now time.Time) bool {
 	}
 
 	send := false
+	// Only a reported progress that went back is a restart: a reading without
+	// a progress says nothing about it.
 	reset := m.LastState != r.State ||
 		(r.JobID != "" && m.LastJobID != "" && r.JobID != m.LastJobID) ||
-		(r.JobID != "" && progress < m.LastProgress)
+		(r.JobID != "" && r.Progress != nil && progress < m.LastProgress)
 	if reset {
-		logf("%s: %s -> %s", r.Name, m.LastState, r.State)
+		logf("%q: %q -> %q", r.Name, m.LastState, r.State)
 		m.LastState = r.State
 		m.LastJobID = r.JobID
 		m.LastProgress = progress
@@ -352,7 +418,9 @@ func decide(m *memory, r reading, settings Settings, now time.Time) bool {
 		}
 		if send {
 			m.LastJobID = r.JobID
-			m.LastProgress = progress
+			if r.Progress != nil {
+				m.LastProgress = progress
+			}
 			m.LastPostTime = now
 		}
 	}
@@ -367,7 +435,7 @@ func (n *notifier) send(ctx context.Context, settings Settings, r reading) {
 	n.posting.Lock()
 	defer n.posting.Unlock()
 
-	shot := n.picture(ctx, settings, r.ID)
+	shot := n.picture(ctx, settings, r.ID, "")
 	err := post(ctx, settings, loadTexts(settings.Language), r, shot)
 
 	n.mu.Lock()
@@ -382,24 +450,27 @@ func (n *notifier) send(ctx context.Context, settings Settings, r reading) {
 	n.mu.Unlock()
 
 	if err != nil {
-		logf("%s: the post failed: %v", r.Name, err)
+		logf("%q: the post failed: %v", r.Name, err)
 	} else {
-		logf("%s: posted %s", r.Name, r.State)
+		logf("%q: posted %q", r.Name, r.State)
 	}
 }
 
 // picture is the printer's newest stored camera picture, nil when Connect has
 // none. With fresh_picture on, a Buddy3D camera is first asked for a new one.
-func (n *notifier) picture(ctx context.Context, settings Settings, printer string) []byte {
+// principal is the person a route acts for, empty for the module's own work.
+// Only a whole JPEG of at most maxPicture bytes is answered, never part of
+// one: anything else is nil, and the post goes out without a picture.
+func (n *notifier) picture(ctx context.Context, settings Settings, printer, principal string) []byte {
 	n.mu.Lock()
 	shot, known := n.pictures[printer]
 	n.mu.Unlock()
-	if !known {
+	if !known || n.files == nil {
 		return nil
 	}
 
 	if settings.FreshPicture != nil && *settings.FreshPicture && settings.PictureWait > 0 {
-		if n.askBuddy3D(ctx, shot.Camera) {
+		if n.askBuddy3D(ctx, shot.Camera, principal) {
 			deadline := time.Now().Add(time.Duration(settings.PictureWait) * time.Second)
 			for time.Now().Before(deadline) {
 				n.mu.Lock()
@@ -418,50 +489,98 @@ func (n *notifier) picture(ctx context.Context, settings Settings, printer strin
 		}
 	}
 
-	size := int(shot.Bytes)
-	if size <= 0 {
-		size = pictureDefault
-	}
-	if size > storageapi.MaxFetchBytes {
-		size = storageapi.MaxFetchBytes
-	}
-	buffer := make([]byte, size)
-	read, err := n.files.Fetch(ctx, storageapi.FetchParams{Storage: shot.Storage, Path: shot.Path}, buffer)
-	if err != nil && read == 0 {
-		logf("the picture %s could not be read: %v", shot.Path, err)
+	if shot.Bytes > maxPicture {
+		n.tooBig(shot.Path)
 		return nil
 	}
-	return buffer[:read]
+	// One byte more than the picture may be is asked for: a read that fills
+	// the buffer is a picture larger than it said or than maxPicture, and is
+	// not used, so a post never carries a cut picture.
+	size := maxPicture + 1
+	if shot.Bytes > 0 {
+		size = int(shot.Bytes) + 1
+	}
+	buffer := make([]byte, size)
+	read, err := n.files.Fetch(ctx, storageapi.FetchParams{Principal: principal, Storage: shot.Storage, Path: shot.Path}, buffer)
+	switch {
+	case errors.Is(err, io.EOF) && read < len(buffer):
+		// The whole file fitted: Fetch reports the short read as io.EOF.
+	case err != nil:
+		logf("the picture %q could not be read, posting without it: %v", shot.Path, err)
+		return nil
+	default:
+		n.tooBig(shot.Path)
+		return nil
+	}
+	picture := buffer[:read]
+	if read > maxPicture {
+		n.tooBig(shot.Path)
+		return nil
+	}
+	if read == 0 || http.DetectContentType(picture) != "image/jpeg" {
+		logf("the picture %q is not a JPEG, posting without it", shot.Path)
+		return nil
+	}
+	return picture
+}
+
+// tooBig logs a picture left out for its size, once per picture.
+func (n *notifier) tooBig(path string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if path == n.lastBig {
+		return
+	}
+	n.lastBig = path
+	logf("the picture %q is larger than %d MiB, posting without it", path, maxPicture>>20)
 }
 
 // askBuddy3D asks the Buddy3D module for a picture now. It answers false when
-// the module is not installed, the camera is not one of its cameras, or the
-// module may not operate it; the post then carries the last stored picture.
-// A refusal is logged once per kind, so the operator learns why without a line
-// on every post.
-func (n *notifier) askBuddy3D(ctx context.Context, camera string) bool {
-	if camera == "" {
+// the module is not installed, the host does not let the call through or
+// Buddy3D refuses it; the post then carries the last stored picture.
+//
+// The module's own call names no principal: the host then runs it as this
+// module and lets it through on the manifest's calls entry the operator
+// approved at install, and Buddy3D's snapshot route checks no rights of its
+// own. POST /test passes the caller's principal instead, so that call runs as
+// the person and needs their rights on the Buddy3D module.
+//
+// A refusal is logged once per kind, so the operator learns why without a
+// line on every post.
+func (n *notifier) askBuddy3D(ctx context.Context, camera, principal string) bool {
+	if camera == "" || n.calls == nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, callWait)
 	defer cancel()
 	answer, err := n.calls.Call(ctx, routesapi.CallParams{
-		Module: buddy3D,
-		Method: "POST",
-		Path:   "/cameras/" + url.PathEscape(camera) + "/snapshot",
+		Module:    buddy3D,
+		Principal: principal,
+		Method:    "POST",
+		Path:      "/cameras/" + url.PathEscape(camera) + "/snapshot",
 	})
+	const last = ", using the last picture"
 	switch {
+	case errors.Is(err, routesapi.ErrCallNotDeclared):
+		n.refusal("declared", "no fresh picture: the host did not let the call to the Buddy3D module through. Approve "+
+			"this module's calls at install (add it again with approve), or switch fresh_picture off"+last)
+	case errors.Is(err, routesapi.ErrCallUnavailable):
+		n.refusal("unavailable", "no fresh picture: the Buddy3D module is not installed or not running"+last)
+	case errors.Is(err, routesapi.ErrCallDenied):
+		n.refusal("denied", "no fresh picture: the person who asked for the test post may not operate the Buddy3D module"+last)
 	case err != nil:
-		n.refusal("call", fmt.Sprintf("no fresh picture: the Buddy3D module could not be called (%v), using the last picture", err))
-		return false
+		n.refusal("call", fmt.Sprintf("no fresh picture: the Buddy3D module could not be called (%v)%s", err, last))
 	case answer.Status == 0 || answer.Status/100 == 2:
 		n.refusal("", "")
 		return true
 	case answer.Status == http.StatusForbidden || answer.Status == http.StatusUnauthorized:
-		n.refusal("403", "no fresh picture: the Buddy3D module refused (403). Grant this module operate on the "+
-			"Buddy3D module and the camera, or switch fresh_picture off; using the last picture")
+		n.refusal("403", fmt.Sprintf("no fresh picture: the Buddy3D module refused the call (%d). Approve this "+
+			"module's calls at install, check that Buddy3D knows the camera, or switch fresh_picture off%s",
+			answer.Status, last))
+	case answer.Status == http.StatusNotFound:
+		n.refusal("404", fmt.Sprintf("no fresh picture: the Buddy3D module has no camera %q paired%s", camera, last))
 	default:
-		n.refusal(fmt.Sprint(answer.Status), fmt.Sprintf("no fresh picture: the Buddy3D module answered %d, using the last picture", answer.Status))
+		n.refusal(fmt.Sprint(answer.Status), fmt.Sprintf("no fresh picture: the Buddy3D module answered %d%s", answer.Status, last))
 	}
 	return false
 }
@@ -490,6 +609,12 @@ func (n *notifier) load() {
 	}
 	if loaded.Printers == nil {
 		loaded.Printers = map[string]*memory{}
+	}
+	// 0.1.1 and older kept the raw error, which could quote the webhook URL.
+	for _, m := range loaded.Printers {
+		if m != nil {
+			m.LastError = ""
+		}
 	}
 	n.state = loaded
 }

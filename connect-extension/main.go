@@ -83,6 +83,9 @@ func run() error {
 		return fmt.Errorf("build the session: %w", err)
 	}
 
+	// The clients exist before the session serves the first request, so a
+	// route never sees them half set.
+	n.attach(conn)
 	go n.run(ctx, conn)
 
 	fmt.Fprintf(os.Stderr, "%s %s is serving on stdio as pid %d\n", name, release, os.Getpid())

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "discord-notify",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Routes of the Discord Notify module. Paths are relative to the module's mount."
   },
   "paths": {
@@ -10,7 +10,7 @@
       "get": {
         "operationId": "read-status",
         "summary": "Printers followed and the last posts",
-        "description": "Printers followed and the last posts. Whether a webhook is set, each printer's last state and post, and the last error.",
+        "description": "Printers followed and the last posts. Whether a webhook is set, and for each followed printer the caller may see its last state and post, and the last error.",
         "responses": {
           "200": {
             "description": "The module's state.",
@@ -23,7 +23,9 @@
                 }
               }
             }
-          }
+          },
+          "403": { "description": "The host named no person for this request." },
+          "503": { "description": "The printers could not be listed." }
         }
       }
     },
@@ -31,7 +33,7 @@
       "post": {
         "operationId": "send-test-post",
         "summary": "Post the current state of a printer now",
-        "description": "Post the current state of a printer now. Takes ?printer=<name or id>; without it the first followed printer is used.",
+        "description": "Post the current state of a printer now. Takes ?printer=<name or id>; without it the first followed printer is used. Only a printer the caller may see and the printers option follows is posted. At most one test post runs every 10 seconds.",
         "parameters": [
           {
             "name": "printer",
@@ -43,8 +45,21 @@
         ],
         "responses": {
           "204": { "description": "The post was sent." },
+          "403": { "description": "The host named no person for this request." },
           "409": {
-            "description": "No webhook is set, no printer is followed, or Discord refused the post.",
+            "description": "No webhook is set, the module is still starting, no printer is followed, or Discord refused the post.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The fault.",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A test post ran less than 10 seconds ago. Retry-After says when the next may run.",
             "content": {
               "application/json": {
                 "schema": {
