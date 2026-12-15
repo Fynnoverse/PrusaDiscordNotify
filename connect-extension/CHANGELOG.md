@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+Change from Prusa's review of 0.1.2.
+
+- `checkWebhook` refuses a host with any non-ASCII character before comparing it. `strings.ToLower` folds `İ` (U+0130) to `i`, so `https://dİscord.com/…` passed the check while Go connected to `xn--discord-7he.com`, which `egress` does not declare.
+
 ## 0.1.2
 
 - `GET /status` and `POST /test` act as the caller: they read the host's principal (`routesapi.PrincipalOf`), list the printers as that person and cover only the printers they may see. A request without a principal is refused with `403 NO_PRINCIPAL`.

@@ -104,7 +104,7 @@ Install by hand on the Connect machine:
 
 ```sh
 cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.2 -from /path/to/release -approve
+sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.3 -from /path/to/release -approve
 ```
 
 ### Publishing
@@ -222,7 +222,7 @@ Von Hand auf dem Connect-Rechner installieren:
 
 ```sh
 cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.2 -from /pfad/zu/release -approve
+sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.3 -from /pfad/zu/release -approve
 ```
 
 ### Veröffentlichen

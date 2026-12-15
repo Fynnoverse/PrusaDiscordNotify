@@ -139,13 +139,17 @@ const hookPath = "/api/" + "webhooks/123/abc_DEF-1"
 
 func TestOnlyDiscordWebhooksAreTaken(t *testing.T) {
 	for webhook, ok := range map[string]bool{
-		"https://discord.com" + hookPath:     true,
-		"https://discordapp.com" + hookPath:  true,
-		"https://DISCORD.com" + hookPath:     true,
-		"http://discord.com" + hookPath:      false,
-		"https://example.com" + hookPath:     false,
-		"https://discord.com.evil.net/x":     false,
-		"https://ptb.discord.com" + hookPath: false,
+		"https://discord.com" + hookPath:         true,
+		"https://discordapp.com" + hookPath:      true,
+		"https://DISCORD.com" + hookPath:         true,
+		"http://discord.com" + hookPath:          false,
+		"https://example.com" + hookPath:         false,
+		"https://discord.com.evil.net/x":         false,
+		"https://ptb.discord.com" + hookPath:     false,
+		"https://dİscord.com" + hookPath:         false,
+		"https://discord.cöm" + hookPath:         false,
+		"https://discordK.com" + hookPath:        false,
+		"https://xn--discord-7he.com" + hookPath: false,
 	} {
 		if got := checkWebhook(webhook) == nil; got != ok {
 			t.Errorf("%s: accepted %v", webhook, got)

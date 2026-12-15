@@ -68,7 +68,17 @@ func checkWebhook(webhook string) error {
 	if port := parsed.Port(); port != "" && port != "443" {
 		return ErrWebhookHost
 	}
-	switch strings.ToLower(parsed.Hostname()) {
+	// Refuse any non-ASCII character before comparing: ToLower folds some
+	// (U+0130 "İ" to "i", U+212A "K" to "k"), so a look-alike host would pass
+	// the comparison while Go connects to its punycode name, which egress does
+	// not declare.
+	host := parsed.Hostname()
+	for i := 0; i < len(host); i++ {
+		if host[i] >= 0x80 {
+			return ErrWebhookHost
+		}
+	}
+	switch strings.ToLower(host) {
 	case "discord.com", "discordapp.com":
 	default:
 		return ErrWebhookHost
