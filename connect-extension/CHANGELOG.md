@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+No functional change; version bump so the release tag matches `module.yaml`.
+
 ## 0.1.3
 
 Change from Prusa's review of 0.1.2.
