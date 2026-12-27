@@ -4,7 +4,7 @@
 //
 // It is the Connect form of PrusaDiscordNotify: instead of polling one
 // PrusaLink printer it follows Connect's event stream and device list, and
-// instead of ffmpeg on an RTSP stream it reads the pictures Connect stores.
+// instead of ffmpeg on an RTSP stream it reads the camera pictures from Connect.
 package main
 
 import (

@@ -3,8 +3,8 @@
 name: discord-notify
 title: Discord Notify
 kind: sink
-version: 0.1.4
-license: MIT
+version: 0.1.5
+license: GPL-3.0-or-later
 summary: Posts printer state, print progress and a camera picture to a Discord channel through a webhook.
 codeowner: Fynnoverse
 contract_major: 1
@@ -66,7 +66,15 @@ options:
   - key: picture_wait
     type: int
     default: "4"
-    summary: Seconds to wait for the fresh picture before the last stored one is used.
+    summary: Seconds to wait for the fresh picture.
+  - key: connect_url
+    type: string
+    default: "http://127.0.0.1:8080"
+    summary: Address of this Connect server, as the extension reaches it. Used only with connect_token.
+  - key: connect_token
+    type: secret
+    default: ""
+    summary: A Connect API credential with the scope read. With it a post carries the camera's current picture; empty uses the last stored one.
   - key: footer
     type: string
     default: "Fynnovation"
@@ -81,6 +89,10 @@ egress:
   - host: discordapp.com
     why: Older Discord webhook addresses still use this host.
     sends: The same post as discord.com.
+  - option: connect_url
+    ports: [80, 443, 8080]
+    why: Reads the current camera picture from the Connect server the operator set, when connect_token is set.
+    sends: The API credential, the printer's id and the camera's name.
 
 needs:
   # state.json: the event cursor and the last post of each printer.

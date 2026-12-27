@@ -1,18 +1,88 @@
 name: Publish to Plugin Marketplace
-# Publishing a GitHub release tagged v<version> (the version in
-# connect-extension/module.yaml) hands the commit to Prusa's marketplace
-# builder. It builds every platform itself, signs the release with the key in
-# the `release` environment and uploads it with the commit's source. A person
-# at Prusa reviews it before operators can install it.
+# Deploys exactly one way: a pull request from `rc` merged into `main`.
+#
+#   rc ──(PR, merge)──> main ──> publish v<version of module.yaml> ──> tag + GitHub release
+#
+# - The version comes from connect-extension/module.yaml, the release notes
+#   from its CHANGELOG.md section. A version that already has a tag fails the
+#   run, so the version has to be raised in rc first.
+# - Prusa's marketplace builder builds every platform itself, signs the
+#   release with the key in the `release` environment and uploads it with the
+#   commit's source. A person at Prusa reviews it before operators can install
+#   it.
+# - The tag v<version> and the GitHub release are created after the publish
+#   succeeded, so a failed run can simply be re-run.
+# - Nothing else deploys: a push to main that is not a merge of rc does
+#   nothing, and the `release` environment only accepts the main branch (see
+#   connect-extension/README.md), so no other branch can reach the key.
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      deploy: ${{ steps.pr.outputs.deploy }}
+      version: ${{ steps.info.outputs.version }}
+      notes: ${{ steps.info.outputs.notes }}
+    steps:
+      - name: Was this push the merge of a pull request from rc?
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          n=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+            --jq '[.[] | select(.base.ref == "main" and .head.ref == "rc" and .head.repo.full_name == "'"$REPO"'" and .merged_at != null)] | length')
+          if [ "$n" -gt 0 ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not a merge from rc, nothing is published."
+          fi
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: steps.pr.outputs.deploy == 'true'
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Version, release notes, tag
+        id: info
+        if: steps.pr.outputs.deploy == 'true'
+        run: |
+          version=$(bash .github/scripts/release-info.sh "$RUNNER_TEMP/notes.md")
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "::error::Tag v$version already exists. Raise the version in connect-extension/module.yaml in rc first." >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "notes<<NOTES_EOF"
+            cat "$RUNNER_TEMP/notes.md"
+            echo "NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
   publish:
+    needs: prepare
+    if: needs.prepare.outputs.deploy == 'true'
     uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
     with:
       path: connect-extension      # module.yaml and go.mod of the extension
       core-ref: v0.1.0-beta.3      # Prusa Connect into .core/, until the SDK is published
+      channel: stable              # only stable versions are published (see release-info.sh)
+      changelog: ${{ needs.prepare.outputs.notes }}
+      check-version: false         # this run is for a branch, not a tag
     # The environment `release` holds PRUSA_CONNECT_EXTENSION_SIGNING_KEY. Pass it
     # by name: `secrets: inherit` does not reach the builder, which lives in
     # another organisation (prusa3d).
@@ -22,3 +92,21 @@ jobs:
       contents: read
       id-token: write     # lets the run prove which repository, workflow and builder it is
       attestations: write # the build provenance of the archive and every binary
+
+  release:
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag v<version> and create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          NOTES: ${{ needs.prepare.outputs.notes }}
+        run: |
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --repo "$REPO" --target "$SHA" \
+            --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

@@ -31,7 +31,7 @@ check: | $(CORE)/.git
 # installing by hand with `prusa-connect module add ... -from release`.
 release: check
 	mkdir -p $(RELEASE)
-	cp module.yaml openapi.json README.md CHANGELOG.md $(RELEASE)/
+	cp module.yaml openapi.json LICENSE README.md CHANGELOG.md $(RELEASE)/
 	@for platform in $(PLATFORMS); do \
 		goos=$${platform%%_*}; goarch=$${platform#*_}; \
 		binary=$(NAME)_$$platform; [ $$goos = windows ] && binary=$$binary.exe; \

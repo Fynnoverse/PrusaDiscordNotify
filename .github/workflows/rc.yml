@@ -1,0 +1,58 @@
+name: Release candidate
+# `rc` is the release candidate branch. It never publishes anything: it only
+# proves that what would go to main is releasable. Deploying happens in
+# release.yml, when a pull request from rc is merged into main.
+on:
+  push:
+    branches: [rc]
+  pull_request:
+    branches: [main]
+
+jobs:
+  only-from-rc:
+    # Make this check required for main (branch protection / ruleset), so that
+    # main only takes pull requests from rc.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull requests into main must come from rc
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REF" != rc ] || [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "::error::main only takes pull requests from the rc branch of this repository (this one is from $HEAD_REPO:$HEAD_REF)."
+            exit 1
+          fi
+
+  release-ready:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Version is new and has release notes
+        run: |
+          version=$(bash .github/scripts/release-info.sh "$RUNNER_TEMP/notes.md")
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "::error::Tag v$version already exists. Raise the version in connect-extension/module.yaml." >&2
+            exit 1
+          fi
+          echo "Ready to release v$version"
+
+  build:
+    # Builds and signs like a release but uploads nothing (dry-run).
+    uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
+    with:
+      path: connect-extension
+      core-ref: v0.1.0-beta.3
+      check-version: false
+      dry-run: true
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write

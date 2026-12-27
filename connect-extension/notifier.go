@@ -89,6 +89,7 @@ type notifier struct {
 
 	lastRefusal string    // why the last fresh picture failed, "" when it worked
 	lastBig     string    // the last picture left out as too large, logged once
+	lastConnect string    // why Connect gave no current picture, "" when it did
 	lastTest    time.Time // when POST /test last started, for its rate limit
 
 	// The host's services. attach sets them once, before the session serves
@@ -456,12 +457,22 @@ func (n *notifier) send(ctx context.Context, settings Settings, r reading) {
 	}
 }
 
-// picture is the printer's newest stored camera picture, nil when Connect has
-// none. With fresh_picture on, a Buddy3D camera is first asked for a new one.
+// picture is the printer's camera picture, nil when Connect has none: the
+// current one when a token for Connect is set, else, or when that fails, the
+// newest stored one. With fresh_picture on, a Buddy3D camera is first asked for a new one.
 // principal is the person a route acts for, empty for the module's own work.
 // Only a whole JPEG of at most maxPicture bytes is answered, never part of
 // one: anything else is nil, and the post goes out without a picture.
 func (n *notifier) picture(ctx context.Context, settings Settings, printer, principal string) []byte {
+	if settings.ConnectToken != "" {
+		shot, err := n.connectPicture(ctx, settings, printer, principal)
+		if err == nil {
+			n.connectFailed("")
+			return shot
+		}
+		n.connectFailed(err.Error())
+	}
+
 	n.mu.Lock()
 	shot, known := n.pictures[printer]
 	n.mu.Unlock()

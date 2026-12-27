@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- New options `connect_url` and `connect_token`: with a Connect API credential (scope `read`) a post carries the current picture of the printer's camera, read from `GET /api/v1/cameras/{camera}/snapshot`, whatever type of camera feeds it. The camera is found by its printer. Without a credential, or when that fails, the last stored picture is used as before.
+- `egress` now also lists the address in `connect_url`, on ports 80, 443 and 8080.
+- The license is now GPL-3.0-or-later (was MIT).
+
 ## 0.1.4
 
 No functional change; version bump so the release tag matches `module.yaml`.
