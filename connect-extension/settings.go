@@ -13,6 +13,8 @@ type Settings struct {
 	ProgressStep    float64 `json:"progress_step"`
 	FreshPicture    *bool   `json:"fresh_picture"`
 	PictureWait     int     `json:"picture_wait"`
+	ConnectURL      string  `json:"connect_url"`
+	ConnectToken    string  `json:"connect_token"`
 	Footer          string  `json:"footer"`
 }
 
@@ -24,6 +26,7 @@ const (
 	defaultProgressStep    = 10.0
 	defaultPictureWait     = 4
 	maxPictureWait         = 30
+	defaultConnectURL      = "http://127.0.0.1:8080"
 )
 
 func (s Settings) normalized() Settings {
@@ -51,6 +54,11 @@ func (s Settings) normalized() Settings {
 	if s.PictureWait > maxPictureWait {
 		s.PictureWait = maxPictureWait
 	}
+	s.ConnectURL = strings.TrimRight(strings.TrimSpace(s.ConnectURL), "/")
+	if s.ConnectURL == "" {
+		s.ConnectURL = defaultConnectURL
+	}
+	s.ConnectToken = strings.TrimSpace(s.ConnectToken)
 	return s
 }
 

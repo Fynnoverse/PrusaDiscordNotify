@@ -14,7 +14,7 @@ channel through a webhook – with the print, progress, times, temperatures, axe
 | Works with | PrusaLink, Prusa Connect cloud, no Connect | Prusa Connect **Local** only |
 | Printers | one | every printer in Connect, or the ones you name |
 | Printer data | polls PrusaLink every 5 s | Connect's event stream, and Connect's device list every 15 s |
-| Camera picture | ffmpeg on the camera's RTSP stream | the pictures Connect stores (no ffmpeg) |
+| Camera picture | ffmpeg on the camera's RTSP stream | the camera's current picture from Connect, or the last one it stored (no ffmpeg) |
 | Runs as | its own program | a process Connect starts and stops |
 
 Both stay. Use the bot where there is no Connect Local.
@@ -33,9 +33,19 @@ remembered and not posted.
 
 ### Camera picture
 
-The post carries the newest picture Connect stored for the printer. Connect stores pictures when the
-camera is set up under the printer's **Cameras** tab and sends pictures (a Buddy3D camera through Prusa's
-Buddy3D extension, or a camera with periodic capture on).
+**Current picture (recommended):** create a credential with the scope `read` in Connect under **Settings**,
+**API credentials**, and enter it as `connect_token`. The extension then finds the printer's camera by
+itself and reads its current picture from Connect, whether a Buddy3D camera or another type feeds it.
+`connect_url` only needs a change when Connect does not listen on port 8080 of the same machine; the
+certificate of an `https` address must be valid. Connect hands an extension no current picture without a
+credential, so there is no way around it.
+
+The camera needs a still image in Connect. Connect takes none out of an RTSP stream: set `snapshot_url` on
+an RTSP camera, or let the camera send its pictures to Connect.
+
+**Stored picture:** without `connect_token`, or when the current picture cannot be read (the log says why
+once), the post carries the newest picture Connect stored for the printer. Connect stores pictures only
+with periodic capture on (`snapshot_every` in the camera's settings).
 
 With `fresh_picture` on and the [Buddy3D camera](https://github.com/prusa3d/prusa-connect/tree/HEAD/extensions/buddy3d-camera)
 extension installed, the extension asks the camera for a new picture right before a post and waits up to
@@ -68,6 +78,8 @@ limits.
 | `progress_step` | `10` | Percent after which a progress post is due |
 | `fresh_picture` | `true` | Ask a Buddy3D camera for a new picture first |
 | `picture_wait` | `4` | Seconds to wait for that picture |
+| `connect_url` | `http://127.0.0.1:8080` | Address of this Connect server, as the extension reaches it |
+| `connect_token` | – | Connect API credential with the scope `read`. Empty: the last stored picture is used. |
 | `footer` | `Fynnovation` | Text after the date in the footer |
 
 ### Permissions
@@ -77,6 +89,7 @@ At install Connect shows what the extension asks for:
 - `observe` – printer state, telemetry and the event stream,
 - `read_storage` – the camera pictures Connect stores,
 - egress to `discord.com` and `discordapp.com` – the posts,
+- egress to the address in `connect_url` – the camera's current picture, only with `connect_token` set,
 - a call to the Buddy3D extension – "take a picture now".
 
 Grant the viewer role on the organization (every printer) or on single printers only. The viewer role on
@@ -89,8 +102,8 @@ the organization also lets the extension read every storage of the server.
 - `POST /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/test?printer=<name>` – posts
   the printer's current state now. Only a followed printer you may see. At most one test post every
   10 seconds (for all users together); an earlier one is answered `429` with `Retry-After`. The test
-  reads the picture and asks Buddy3D as you, so it shows only a picture you may see, and the fresh
-  picture needs your **operate** right on the Buddy3D extension; without it the last stored picture is used.
+  asks Buddy3D as you, so the fresh picture needs your **operate** right on the Buddy3D extension; without
+  it the camera's last picture is used. A stored picture is read as you, the current one with `connect_token`.
 
 ### Building
 
@@ -109,9 +122,28 @@ sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnoti
 
 ### Publishing
 
-`../.github/workflows/release.yml` hands a GitHub release tagged `v<version>` to Prusa's marketplace
-builder, as for OpenPrintTag: public repository, environment `release` with the secret
-`PRUSA_CONNECT_EXTENSION_SIGNING_KEY`, and a trusted publishing entry for this repository and workflow.
+Releases are published only through GitHub Actions (`../.github/workflows/release.yml`): Prusa's builder builds the
+extension from source, signs it and uploads it. A version appears in the marketplace only after Prusa has reviewed it.
+One-time setup:
+
+1. Repository `Fynnoverse/PrusaDiscordNotify` must be **public**.
+2. Repository settings → Environments → `release`: allow only `main` under *Deployment branches* and store the secret
+   `PRUSA_CONNECT_EXTENSION_SIGNING_KEY` there.
+3. Marketplace → *Trusted publishing*: an entry for this repository, workflow `release.yml`, environment `release`.
+4. Make the check `only-from-rc` required in the branch rules for `main`, then `main` accepts pull requests from `rc` only.
+
+New version, always through the branch `rc` (release candidate):
+
+1. In `rc`: raise `version` in `module.yaml` (a plain `x.y.z`) and add the section `## <version>` to `CHANGELOG.md`.
+   Every push to `rc` and every pull request to `main` checks this and builds the extension as a trial
+   (`../.github/workflows/rc.yml`), but publishes nothing.
+2. Open a pull request from `rc` to `main` and merge it. Only this publishes: `release.yml` publishes the extension to
+   the marketplace and then creates the tag `v<version>` with a GitHub release (notes from the changelog). Do not create
+   the tag or the release by hand: a version that already has a tag is refused.
+
+### License
+
+[GPL-3.0-or-later](LICENSE) © 2026 Fynnoverse.
 
 ---
 
@@ -127,7 +159,7 @@ in einen Discord-Kanal – mit Druck, Fortschritt, Zeiten, Temperaturen, Achsen,
 | Funktioniert mit | PrusaLink, Prusa-Connect-Cloud, ohne Connect | nur Prusa Connect **Local** |
 | Drucker | einer | alle Drucker in Connect oder die, die du nennst |
 | Druckerdaten | fragt PrusaLink alle 5 s ab | Ereignisstrom von Connect, dazu alle 15 s die Geräteliste |
-| Kamerabild | ffmpeg auf den RTSP-Stream der Kamera | die Bilder, die Connect speichert (kein ffmpeg) |
+| Kamerabild | ffmpeg auf den RTSP-Stream der Kamera | das aktuelle Kamerabild aus Connect oder das zuletzt gespeicherte (kein ffmpeg) |
 | Läuft als | eigenes Programm | Prozess, den Connect startet und stoppt |
 
 Beide bleiben. Wo es kein Connect Local gibt, nimm den Bot.
@@ -147,9 +179,20 @@ Installation wird gemerkt und nicht gepostet.
 
 ### Kamerabild
 
-Der Post enthält das neueste Bild, das Connect für den Drucker gespeichert hat. Connect speichert Bilder,
-wenn die Kamera im Reiter **Kameras** des Druckers eingerichtet ist und Bilder liefert (eine Buddy3D-Kamera
-über Prusas Buddy3D-Erweiterung oder eine Kamera mit eingeschalteter regelmäßiger Aufnahme).
+**Aktuelles Bild (empfohlen):** Lege in Connect unter **Settings**, **API credentials** einen Zugang mit dem
+Umfang `read` an und trage ihn als `connect_token` ein. Die Erweiterung findet die Kamera des Druckers dann
+selbst und liest ihr aktuelles Bild aus Connect, egal ob es von einer Buddy3D-Kamera oder einer anderen
+stammt. `connect_url` musst du nur ändern, wenn Connect nicht auf Port 8080 desselben Rechners läuft; bei
+einer `https`-Adresse muss das Zertifikat gültig sein. Ohne Zugang gibt Connect einer Erweiterung kein
+aktuelles Bild, daher geht es nicht ohne.
+
+Die Kamera braucht in Connect ein Standbild. Aus einem RTSP-Stream erzeugt Connect keines: Setze bei einer
+RTSP-Kamera `snapshot_url` oder lass die Kamera ihre Bilder an Connect senden.
+
+**Gespeichertes Bild:** Ohne `connect_token`, oder wenn sich das aktuelle Bild nicht lesen lässt (den Grund
+nennt das Log einmal), enthält der Post das neueste Bild, das Connect für den Drucker gespeichert hat.
+Connect speichert Bilder nur mit eingeschalteter regelmäßiger Aufnahme (`snapshot_every` in den
+Kamera-Einstellungen).
 
 Ist `fresh_picture` an und die Erweiterung
 [Buddy3D camera](https://github.com/prusa3d/prusa-connect/tree/HEAD/extensions/buddy3d-camera) installiert,
@@ -185,6 +228,8 @@ werden auf die Grenzen von Discord gekürzt.
 | `progress_step` | `10` | Nach so vielen Prozent ist ein Fortschrittspost fällig |
 | `fresh_picture` | `true` | Buddy3D-Kamera vorher um ein neues Bild bitten |
 | `picture_wait` | `4` | Sekunden Wartezeit auf dieses Bild |
+| `connect_url` | `http://127.0.0.1:8080` | Adresse dieses Connect-Servers, wie die Erweiterung ihn erreicht |
+| `connect_token` | – | Connect-API-Zugang mit dem Umfang `read`. Leer: Das zuletzt gespeicherte Bild wird genommen. |
 | `footer` | `Fynnovation` | Text nach dem Datum in der Fußzeile |
 
 ### Berechtigungen
@@ -194,6 +239,7 @@ Bei der Installation zeigt Connect, was die Erweiterung verlangt:
 - `observe` – Druckerzustand, Telemetrie und Ereignisstrom,
 - `read_storage` – die Kamerabilder, die Connect speichert,
 - Verbindungen nach `discord.com` und `discordapp.com` – die Posts,
+- Verbindung zur Adresse in `connect_url` – das aktuelle Kamerabild, nur mit gesetztem `connect_token`,
 - ein Aufruf der Buddy3D-Erweiterung – „Bild jetzt aufnehmen“.
 
 Gib ihr die Viewer-Rolle auf die Organisation (alle Drucker) oder nur auf einzelne Drucker. Die Viewer-Rolle
@@ -206,9 +252,9 @@ auf die Organisation erlaubt ihr auch, alle Speicher des Servers zu lesen.
 - `POST /api/v1/modules/com.github.aux.fynnoverse.discordnotify-connect/test?printer=<Name>` – postet
   den aktuellen Zustand des Druckers sofort. Nur ein verfolgter Drucker, den du sehen darfst. Höchstens
   ein Testpost alle 10 Sekunden (für alle Nutzer zusammen); ein früherer wird mit `429` und `Retry-After`
-  beantwortet. Der Test liest das Bild und fragt Buddy3D in deinem Namen: Er zeigt nur ein Bild, das du
-  sehen darfst, und das frische Bild braucht dein Recht **operate** auf die Buddy3D-Erweiterung; ohne es
-  wird das letzte gespeicherte Bild genommen.
+  beantwortet. Der Test fragt Buddy3D in deinem Namen: Das frische Bild braucht dein Recht **operate**
+  auf die Buddy3D-Erweiterung; ohne es wird das letzte Bild der Kamera genommen. Ein gespeichertes Bild
+  liest er in deinem Namen, das aktuelle mit `connect_token`.
 
 ### Bauen
 
@@ -227,7 +273,26 @@ sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnoti
 
 ### Veröffentlichen
 
-`../.github/workflows/release.yml` gibt ein GitHub-Release mit dem Tag `v<Version>` an Prusas
-Marktplatz-Builder, wie bei OpenPrintTag: öffentliches Repository, Environment `release` mit dem Secret
-`PRUSA_CONNECT_EXTENSION_SIGNING_KEY` und ein Trusted-Publishing-Eintrag für dieses Repository und diesen
-Workflow.
+Veröffentlicht wird nur über GitHub Actions (`../.github/workflows/release.yml`): Prusas Builder baut die Erweiterung
+aus dem Quellcode, signiert sie und lädt sie hoch. Im Marketplace erscheint eine Version erst, wenn Prusa sie geprüft
+hat. Einmalig einrichten:
+
+1. Repository `Fynnoverse/PrusaDiscordNotify` muss **öffentlich** sein.
+2. Repository-Einstellungen → Environments → `release`: unter *Deployment branches* nur `main` zulassen und dort das
+   Secret `PRUSA_CONNECT_EXTENSION_SIGNING_KEY` hinterlegen.
+3. Marketplace → *Trusted publishing*: ein Eintrag für dieses Repository, Workflow `release.yml`, Environment `release`.
+4. In den Branch-Regeln für `main` den Check `only-from-rc` als Pflicht setzen, dann nimmt `main` nur Pull Requests von
+   `rc` an.
+
+Neue Version, immer über den Branch `rc` (Release Candidate):
+
+1. In `rc`: `version` in `module.yaml` erhöhen (schlichtes `x.y.z`) und den Abschnitt `## <version>` im `CHANGELOG.md`
+   ergänzen. Jeder Push auf `rc` und jeder Pull Request nach `main` prüft das und baut die Erweiterung probeweise
+   (`../.github/workflows/rc.yml`), veröffentlicht aber nichts.
+2. Pull Request von `rc` nach `main` öffnen und mergen. Nur so wird veröffentlicht: `release.yml` veröffentlicht die
+   Erweiterung im Marketplace und legt danach den Tag `v<version>` samt GitHub-Release (Notizen aus dem CHANGELOG) an.
+   Tag und Release nicht von Hand anlegen: eine Version, deren Tag es schon gibt, wird abgelehnt.
+
+### Lizenz
+
+[GPL-3.0-or-later](LICENSE) © 2026 Fynnoverse. Rechtlich verbindlich ist der englische Text.
