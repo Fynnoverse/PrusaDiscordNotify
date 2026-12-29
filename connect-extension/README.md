@@ -19,6 +19,96 @@ channel through a webhook – with the print, progress, times, temperatures, axe
 
 Both stay. Use the bot where there is no Connect Local.
 
+### Installation
+
+#### From the Plugin Marketplace (recommended)
+
+Open the [extension's page in the Plugin Marketplace](https://plugin-marketplace.prusa3d.com/connect/extensions/com.github.aux.fynnoverse.discordnotify-connect)
+and choose **Install in Connect Local**. Your Connect opens and installs the extension once you confirm. Then enter the
+[webhook](#settings) in the extension's settings.
+
+> [!NOTE]
+> The marketplace offers only the latest version that **Prusa has reviewed**. It can be older than this repository and
+> its [releases](https://github.com/Fynnoverse/PrusaDiscordNotify/releases), so functions described here may still be
+> missing there. What each version brought is in the [changelog](CHANGELOG.md).
+
+#### By hand (newest state)
+
+> [!WARNING]
+> Installing by hand **bypasses Prusa's review**. What you build from this repository, from `main` as well as from `rc`,
+> is not the package Prusa checked for the marketplace. You install it at your own risk. If you want the reviewed
+> version, use the [marketplace](#from-the-plugin-marketplace-recommended).
+
+The GitHub releases contain the source, not a built extension, so you build it yourself, on the server or on another
+computer.
+
+**1. Get the source.** You need [Git](https://git-scm.com/downloads) and the tools listed under [Building](#building).
+
+```sh
+git clone https://github.com/Fynnoverse/PrusaDiscordNotify.git
+cd PrusaDiscordNotify/connect-extension
+```
+
+**2. Choose the branch.** After cloning you are on `main`.
+
+| Branch | What it is | Switch to it |
+|---|---|---|
+| `main` | the last release; it may still be waiting for Prusa's review | `git switch main` |
+| `rc` | release candidate: the next version, newer but less tested, may have bugs | `git switch rc` |
+
+**3. Build.** This creates the folder `release/` (without `make`, see [Building](#building)):
+
+```sh
+make release
+```
+
+**4. Copy to the server.** Only if you built on another computer; `release/` lands in your home folder on the server:
+
+```sh
+scp -r release USER@SERVER:
+```
+
+**5. Install.** Run this on the server, in the folder that contains `release/`. The first line takes the version from
+`release/module.yaml`.
+
+If Connect runs as a systemd service (`prusa-connect.service`), install as the service user, from the service's folder
+and with the same configuration file the service starts with (`systemctl cat prusa-connect` shows it after `-config`):
+
+```sh
+VERSION=$(sed -n 's/^version: *//p' release/module.yaml | tr -d '\r')
+sudo rm -rf /tmp/discordnotify-release
+sudo cp -r release /tmp/discordnotify-release
+sudo chown -R prusa-connect: /tmp/discordnotify-release
+cd /var/lib/prusa-connect
+sudo -u prusa-connect ./bin/prusa-connect module add github.com/fynnoverse/discordnotify-connect@$VERSION -config /etc/prusa-connect/config.yaml -from /tmp/discordnotify-release -approve
+sudo systemctl restart prusa-connect
+```
+
+Otherwise, run this and then restart Connect (on Windows in Git Bash). If you start Connect with `-config <file>`, add
+the same option here:
+
+```sh
+VERSION=$(sed -n 's/^version: *//p' release/module.yaml | tr -d '\r')
+prusa-connect module add github.com/fynnoverse/discordnotify-connect@$VERSION -from ./release -approve
+```
+
+`-approve` enables the extension and grants what it asks for (see [Permissions](#permissions)).
+
+**6. Set the webhook.** Reload the Connect page, open the settings of **Discord Notify** and enter your Discord webhook
+address as `webhook`. Nothing is posted before that. All other options are under [Settings](#settings).
+
+**Updating:** in the folder `connect-extension`, fetch the new state of your branch and build again, then repeat steps 4
+and 5. Your settings are kept. If you copy to the server, delete the old `release/` there first.
+
+```sh
+git pull
+rm -rf release
+make release
+```
+
+If the update changed `CORE_REF` in the [`Makefile`](Makefile), delete the folder `.core/` before building, so that the
+matching Prusa Connect source is fetched.
+
 ### What is posted, and when
 
 The same as the bot:
@@ -107,39 +197,26 @@ the organization also lets the extension read every storage of the server.
 
 ### Building
 
+Needs [Go](https://go.dev/dl/) ≥ 1.26.11, Git and `make`:
+
 ```sh
 make core      # Prusa Connect v0.1.0-beta.3 into .core/ (the SDK)
 make check     # go vet and tests
 make release   # release/ with module.yaml and the binaries
 ```
 
-Install by hand on the Connect machine:
+Without `make` (for example in Git Bash on Windows), build by hand. The tag after `--branch` is `CORE_REF` in the
+[`Makefile`](Makefile); skip the first line if `.core/` already exists:
 
 ```sh
-cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.3 -from /path/to/release -approve
+git clone --depth 1 --branch v0.1.0-beta.3 https://github.com/prusa3d/prusa-connect.git .core
+mkdir -p release
+cp module.yaml openapi.json LICENSE README.md CHANGELOG.md release/
+export CGO_ENABLED=0
+GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o release/discord-notify_linux_arm64 .
+GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o release/discord-notify_linux_amd64 .
+GOOS=windows GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o release/discord-notify_windows_amd64.exe .
 ```
-
-### Publishing
-
-Releases are published only through GitHub Actions (`../.github/workflows/release.yml`): Prusa's builder builds the
-extension from source, signs it and uploads it. A version appears in the marketplace only after Prusa has reviewed it.
-One-time setup:
-
-1. Repository `Fynnoverse/PrusaDiscordNotify` must be **public**.
-2. Repository settings → Environments → `release`: allow only `main` under *Deployment branches* and store the secret
-   `PRUSA_CONNECT_EXTENSION_SIGNING_KEY` there.
-3. Marketplace → *Trusted publishing*: an entry for this repository, workflow `release.yml`, environment `release`.
-4. Make the check `only-from-rc` required in the branch rules for `main`, then `main` accepts pull requests from `rc` only.
-
-New version, always through the branch `rc` (release candidate):
-
-1. In `rc`: raise `version` in `module.yaml` (a plain `x.y.z`) and add the section `## <version>` to `CHANGELOG.md`.
-   Every push to `rc` and every pull request to `main` checks this and builds the extension as a trial
-   (`../.github/workflows/rc.yml`), but publishes nothing.
-2. Open a pull request from `rc` to `main` and merge it. Only this publishes: `release.yml` publishes the extension to
-   the marketplace and then creates the tag `v<version>` with a GitHub release (notes from the changelog). Do not create
-   the tag or the release by hand: a version that already has a tag is refused.
 
 ### License
 
@@ -163,6 +240,99 @@ in einen Discord-Kanal – mit Druck, Fortschritt, Zeiten, Temperaturen, Achsen,
 | Läuft als | eigenes Programm | Prozess, den Connect startet und stoppt |
 
 Beide bleiben. Wo es kein Connect Local gibt, nimm den Bot.
+
+### Installation
+
+#### Aus dem Plugin Marketplace (empfohlen)
+
+Die [Seite der Erweiterung im Plugin Marketplace](https://plugin-marketplace.prusa3d.com/connect/extensions/com.github.aux.fynnoverse.discordnotify-connect)
+öffnen und **Install in Connect Local** wählen. Dein Connect öffnet sich und installiert die Erweiterung, sobald du
+bestätigst. Danach in den Einstellungen der Erweiterung den [Webhook](#einstellungen) eintragen.
+
+> [!NOTE]
+> Im Marketplace gibt es nur die letzte Version, die **Prusa geprüft hat**. Sie kann älter sein als dieses Repository und
+> seine [Releases](https://github.com/Fynnoverse/PrusaDiscordNotify/releases); hier beschriebene Funktionen können dort
+> also noch fehlen. Was welche Version gebracht hat, steht im [Changelog](CHANGELOG.md).
+
+#### Von Hand (neuester Stand)
+
+> [!WARNING]
+> Die Installation von Hand **geht an der Prüfung durch Prusa vorbei**. Was du aus diesem Repository baust, aus `main`
+> genauso wie aus `rc`, ist nicht das Paket, das Prusa für den Marketplace geprüft hat. Du installierst es auf eigenes
+> Risiko. Für die geprüfte Version den [Marketplace](#aus-dem-plugin-marketplace-empfohlen) nehmen.
+
+Die GitHub-Releases enthalten den Quellcode, keine fertig gebaute Erweiterung. Du baust sie also selbst, auf dem Server
+oder auf einem anderen Rechner.
+
+**1. Quellcode holen.** Nötig sind [Git](https://git-scm.com/downloads) und die Werkzeuge unter [Bauen](#bauen).
+
+```sh
+git clone https://github.com/Fynnoverse/PrusaDiscordNotify.git
+cd PrusaDiscordNotify/connect-extension
+```
+
+**2. Branch wählen.** Nach dem Klonen bist du auf `main`.
+
+| Branch | Was es ist | Dorthin wechseln |
+|---|---|---|
+| `main` | die letzte Veröffentlichung; die Prüfung durch Prusa kann noch ausstehen | `git switch main` |
+| `rc` | Vorabversion (Release Candidate): die nächste Version, neuer, aber weniger getestet, kann Fehler haben | `git switch rc` |
+
+**3. Bauen.** Dabei entsteht der Ordner `release/` (ohne `make` siehe [Bauen](#bauen)):
+
+```sh
+make release
+```
+
+**4. Auf den Server kopieren.** Nur nötig, wenn du auf einem anderen Rechner gebaut hast; `release/` landet auf dem Server
+in deinem Home-Ordner:
+
+```sh
+scp -r release BENUTZER@SERVER:
+```
+
+**5. Installieren.** Auf dem Server ausführen, in dem Ordner, in dem `release/` liegt. Die erste Zeile liest die Version
+aus `release/module.yaml`.
+
+Läuft Connect als systemd-Dienst (`prusa-connect.service`), als Dienst-Benutzer installieren, aus dem Ordner des Dienstes
+und mit derselben Konfigurationsdatei, mit der der Dienst startet (`systemctl cat prusa-connect` zeigt sie hinter
+`-config`):
+
+```sh
+VERSION=$(sed -n 's/^version: *//p' release/module.yaml | tr -d '\r')
+sudo rm -rf /tmp/discordnotify-release
+sudo cp -r release /tmp/discordnotify-release
+sudo chown -R prusa-connect: /tmp/discordnotify-release
+cd /var/lib/prusa-connect
+sudo -u prusa-connect ./bin/prusa-connect module add github.com/fynnoverse/discordnotify-connect@$VERSION -config /etc/prusa-connect/config.yaml -from /tmp/discordnotify-release -approve
+sudo systemctl restart prusa-connect
+```
+
+Sonst diese Zeilen ausführen und danach Connect neu starten (unter Windows in Git Bash). Startest du Connect mit
+`-config <Datei>`, dieselbe Option hier ergänzen:
+
+```sh
+VERSION=$(sed -n 's/^version: *//p' release/module.yaml | tr -d '\r')
+prusa-connect module add github.com/fynnoverse/discordnotify-connect@$VERSION -from ./release -approve
+```
+
+`-approve` schaltet die Erweiterung ein und erlaubt ihr, was sie anfordert (siehe [Berechtigungen](#berechtigungen)).
+
+**6. Webhook eintragen.** Die Connect-Seite neu laden, die Einstellungen von **Discord Notify** öffnen und deine
+Discord-Webhook-Adresse als `webhook` eintragen. Vorher wird nichts gepostet. Alle weiteren Optionen stehen unter
+[Einstellungen](#einstellungen).
+
+**Aktualisieren:** im Ordner `connect-extension` den neuen Stand deines Branches holen und neu bauen, dann Schritt 4 und 5
+wiederholen. Deine Einstellungen bleiben erhalten. Wenn du auf den Server kopierst, dort vorher das alte `release/` löschen.
+
+```sh
+git pull
+rm -rf release
+make release
+```
+
+Hat das Update `CORE_REF` im [`Makefile`](Makefile) geändert, vor dem Bauen den Ordner `.core/` löschen, damit der passende
+Quellcode von Prusa Connect geholt wird.
 
 ### Was wann gepostet wird
 
@@ -258,40 +428,26 @@ auf die Organisation erlaubt ihr auch, alle Speicher des Servers zu lesen.
 
 ### Bauen
 
+Benötigt [Go](https://go.dev/dl/) ≥ 1.26.11, Git und `make`:
+
 ```sh
 make core      # Prusa Connect v0.1.0-beta.3 nach .core/ (das SDK)
 make check     # go vet und Tests
 make release   # release/ mit module.yaml und den Programmen
 ```
 
-Von Hand auf dem Connect-Rechner installieren:
+Ohne `make` (zum Beispiel in Git Bash unter Windows) von Hand bauen. Der Tag hinter `--branch` ist `CORE_REF` im
+[`Makefile`](Makefile); die erste Zeile weglassen, wenn es `.core/` schon gibt:
 
 ```sh
-cd /var/lib/prusa-connect
-sudo -u prusa-connect prusa-connect module add github.com/fynnoverse/discordnotify-connect@0.1.3 -from /pfad/zu/release -approve
+git clone --depth 1 --branch v0.1.0-beta.3 https://github.com/prusa3d/prusa-connect.git .core
+mkdir -p release
+cp module.yaml openapi.json LICENSE README.md CHANGELOG.md release/
+export CGO_ENABLED=0
+GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o release/discord-notify_linux_arm64 .
+GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o release/discord-notify_linux_amd64 .
+GOOS=windows GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o release/discord-notify_windows_amd64.exe .
 ```
-
-### Veröffentlichen
-
-Veröffentlicht wird nur über GitHub Actions (`../.github/workflows/release.yml`): Prusas Builder baut die Erweiterung
-aus dem Quellcode, signiert sie und lädt sie hoch. Im Marketplace erscheint eine Version erst, wenn Prusa sie geprüft
-hat. Einmalig einrichten:
-
-1. Repository `Fynnoverse/PrusaDiscordNotify` muss **öffentlich** sein.
-2. Repository-Einstellungen → Environments → `release`: unter *Deployment branches* nur `main` zulassen und dort das
-   Secret `PRUSA_CONNECT_EXTENSION_SIGNING_KEY` hinterlegen.
-3. Marketplace → *Trusted publishing*: ein Eintrag für dieses Repository, Workflow `release.yml`, Environment `release`.
-4. In den Branch-Regeln für `main` den Check `only-from-rc` als Pflicht setzen, dann nimmt `main` nur Pull Requests von
-   `rc` an.
-
-Neue Version, immer über den Branch `rc` (Release Candidate):
-
-1. In `rc`: `version` in `module.yaml` erhöhen (schlichtes `x.y.z`) und den Abschnitt `## <version>` im `CHANGELOG.md`
-   ergänzen. Jeder Push auf `rc` und jeder Pull Request nach `main` prüft das und baut die Erweiterung probeweise
-   (`../.github/workflows/rc.yml`), veröffentlicht aber nichts.
-2. Pull Request von `rc` nach `main` öffnen und mergen. Nur so wird veröffentlicht: `release.yml` veröffentlicht die
-   Erweiterung im Marketplace und legt danach den Tag `v<version>` samt GitHub-Release (Notizen aus dem CHANGELOG) an.
-   Tag und Release nicht von Hand anlegen: eine Version, deren Tag es schon gibt, wird abgelehnt.
 
 ### Lizenz
 
